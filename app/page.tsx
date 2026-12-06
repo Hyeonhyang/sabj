@@ -1,120 +1,222 @@
 'use client';
 
-import { useState } from 'react';
-import { Player, TIER_OPTIONS } from '@/lib/tiers';
+import { useState, useEffect } from 'react';
+import { Player, TIER_OPTIONS, POSITION_OPTIONS } from '@/lib/tiers';
 
 export default function Home() {
   const [rules, setRules] = useState('');
   const [playerInput, setPlayerInput] = useState('');
   const [players, setPlayers] = useState<Player[]>([]);
+  const [manualOrder, setManualOrder] = useState<string[]>([]);
   const [team1, setTeam1] = useState<Player[]>(Array(6).fill(null));
   const [team2, setTeam2] = useState<Player[]>(Array(6).fill(null));
-  const [waitingList, setWaitingList] = useState<Player[]>([]);
+  const [team1Leader, setTeam1Leader] = useState<Player | null>(null);
+  const [team2Leader, setTeam2Leader] = useState<Player | null>(null);
+  const [team1Name, setTeam1Name] = useState('드곤');
+  const [team2Name, setTeam2Name] = useState('프방');
+  const [serverSelect, setServerSelect] = useState('클랜');
+  const [isAssigning, setIsAssigning] = useState(false);
+  const [availablePlayers, setAvailablePlayers] = useState<Player[]>([]);
+  const [waitingInput, setWaitingInput] = useState('');
+  const [waitingPlayers, setWaitingPlayers] = useState<Player[]>([]);
+  const [swapMode, setSwapMode] = useState(false);
+  const [firstSwapId, setFirstSwapId] = useState<string | null>(null);
 
-  // 텍스트 입력에서 선수 파싱
-  const handleParseInput = () => {
+  useEffect(() => {
+    const savedRules = localStorage.getItem('sabjRules');
+    if (savedRules) {
+      setRules(savedRules);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (rules) {
+      localStorage.setItem('sabjRules', rules);
+    }
+  }, [rules]);
+
+  useEffect(() => {
     const names = playerInput.trim().split(/\s+/).filter(Boolean);
-    const newPlayers: Player[] = names.map((name) => ({
-      id: `${Date.now()}-${Math.random()}`,
+    const limitedNames = names.slice(0, 12);
+    const newPlayers: Player[] = limitedNames.map((name, index) => ({
+      id: `${name}-${index}`,
       name,
       tier: '',
+      position: '라플',
     }));
     setPlayers(newPlayers);
+    setManualOrder(newPlayers.map((p) => p.id));
+  }, [playerInput]);
+
+  useEffect(() => {
+    const names = waitingInput.trim().split(/\s+/).filter(Boolean);
+    const newWaiting: Player[] = names.map((name, index) => ({
+      id: `waiting-${name}-${index}`,
+      name,
+      tier: '',
+      position: '라플',
+    }));
+    setWaitingPlayers(newWaiting);
+  }, [waitingInput]);
+
+  const getTierScore = (tier: string): number => {
+    if (!tier) return 999;
+    const tierNum = parseFloat(tier.replace(/[^0-9.]/g, ''));
+    const tierSub = tier.includes('상') ? 0 : tier.includes('중') ? 0.33 : tier.includes('하') ? 0.66 : 0;
+    return tierNum + tierSub;
   };
 
-  // 티어 변경
-  const handleTierChange = (playerId: string, tier: string) => {
-    setPlayers((prev) =>
-      prev.map((p) => (p.id === playerId ? { ...p, tier } : p))
-    );
+  const sortByTier = () => {
+    const sorted = [...players].sort((a, b) => {
+      const scoreA = getTierScore(a.tier);
+      const scoreB = getTierScore(b.tier);
+      return scoreA - scoreB;
+    });
+    setManualOrder(sorted.map((p) => p.id));
   };
 
-  // 선수 체크/체크해제
-  const togglePlayerSelection = (playerId: string) => {
-    const player = players.find((p) => p.id === playerId);
-    if (!player) return;
-
-    // 이미 웨이팅 리스트에 있으면 제거
-    const inWaiting = waitingList.find((p) => p.id === playerId);
-    if (inWaiting) {
-      setWaitingList((prev) => prev.filter((p) => p.id !== playerId));
+  const handleSwapClick = (playerId: string) => {
+    if (!swapMode) {
+      setSwapMode(true);
+      setFirstSwapId(playerId);
     } else {
-      setWaitingList((prev) => [...prev, player]);
+      if (firstSwapId && firstSwapId !== playerId) {
+        setManualOrder((items) => {
+          const index1 = items.indexOf(firstSwapId);
+          const index2 = items.indexOf(playerId);
+          if (index1 === -1 || index2 === -1) return items;
+          const newItems = [...items];
+          [newItems[index1], newItems[index2]] = [newItems[index2], newItems[index1]];
+          return newItems;
+        });
+      }
+      setSwapMode(false);
+      setFirstSwapId(null);
     }
   };
 
-  // 단순 배정 (자동으로 1팀, 2팀에 균등하게 배치)
-  const handleSimpleAssign = () => {
-    const selected = [...waitingList];
-    const newTeam1 = [...team1];
-    const newTeam2 = [...team2];
+  const orderedPlayers = manualOrder
+    .map((id) => players.find((p) => p.id === id))
+    .filter((p): p is Player => p !== undefined);
 
-    let team1Index = 0;
-    let team2Index = 0;
-    let currentTeam = 1;
+  const sniperPlayers = orderedPlayers.filter((p) => p.position === '스나');
+  const riflePlayers = orderedPlayers.filter((p) => p.position === '라플');
 
-    for (const player of selected) {
-      if (currentTeam === 1) {
-        // 1팀에 빈 자리 찾기
-        while (team1Index < 6 && newTeam1[team1Index] !== null) team1Index++;
-        if (team1Index < 6) {
-          newTeam1[team1Index] = player;
-          team1Index++;
-        }
-        currentTeam = 2;
-      } else {
-        // 2팀에 빈 자리 찾기
-        while (team2Index < 6 && newTeam2[team2Index] !== null) team2Index++;
-        if (team2Index < 6) {
-          newTeam2[team2Index] = player;
-          team2Index++;
-        }
-        currentTeam = 1;
+  const sortedAvailablePlayers = [...availablePlayers].sort((a, b) => {
+    const scoreA = getTierScore(a.tier);
+    const scoreB = getTierScore(b.tier);
+    return scoreA - scoreB;
+  });
+  const availableSnipers = sortedAvailablePlayers.filter((p) => p.position === '스나');
+  const availableRifles = sortedAvailablePlayers.filter((p) => p.position === '라플');
+
+  const handleTierChange = (playerId: string, tier: string) => {
+    setPlayers((prev) => prev.map((p) => (p.id === playerId ? { ...p, tier } : p)));
+  };
+
+  const handlePositionChange = (playerId: string, position: string) => {
+    setPlayers((prev) => prev.map((p) => (p.id === playerId ? { ...p, position } : p)));
+  };
+
+  const handleLeaderSelect = (player: Player) => {
+    if (team1Leader?.id === player.id) {
+      setTeam1Leader(null);
+      return;
+    }
+    if (team2Leader?.id === player.id) {
+      setTeam2Leader(null);
+      return;
+    }
+    if (!team1Leader) {
+      setTeam1Leader(player);
+    } else if (!team2Leader) {
+      setTeam2Leader(player);
+    }
+  };
+
+  const handleTeamAssign = () => {
+    if (players.length !== 12) {
+      alert('12명을 모두 입력해주세요!');
+      return;
+    }
+    if (!team1Leader || !team2Leader) {
+      alert('팀장 2명을 선택해주세요!');
+      return;
+    }
+    const sniperCount = players.filter((p) => p.position === '스나').length;
+    if (sniperCount > 4) {
+      alert('스나는 최대 4명까지만 가능합니다!');
+      return;
+    }
+    setTeam1([team1Leader, null, null, null, null, null]);
+    setTeam2([team2Leader, null, null, null, null, null]);
+    const otherPlayers = players.filter((p) => p.id !== team1Leader.id && p.id !== team2Leader.id);
+    setAvailablePlayers(otherPlayers);
+    setIsAssigning(true);
+  };
+
+  const addPlayerToTeam = (player: Player, teamNum: 1 | 2) => {
+    if (teamNum === 1) {
+      const emptyIndex = team1.findIndex((p) => p === null);
+      if (emptyIndex !== -1) {
+        const newTeam = [...team1];
+        newTeam[emptyIndex] = player;
+        setTeam1(newTeam);
+        setAvailablePlayers((prev) => prev.filter((p) => p.id !== player.id));
+      }
+    } else {
+      const emptyIndex = team2.findIndex((p) => p === null);
+      if (emptyIndex !== -1) {
+        const newTeam = [...team2];
+        newTeam[emptyIndex] = player;
+        setTeam2(newTeam);
+        setAvailablePlayers((prev) => prev.filter((p) => p.id !== player.id));
       }
     }
-
-    setTeam1(newTeam1);
-    setTeam2(newTeam2);
-    setWaitingList([]);
   };
 
-  // 팀 초기화
   const handleResetTeams = () => {
     setTeam1(Array(6).fill(null));
     setTeam2(Array(6).fill(null));
-    setWaitingList([]);
+    setTeam1Leader(null);
+    setTeam2Leader(null);
+    setIsAssigning(false);
+    setAvailablePlayers([]);
   };
 
-  // 선수 제거
   const removeFromTeam = (teamNum: 1 | 2, index: number) => {
     if (teamNum === 1) {
-      setTeam1((prev) => {
-        const newTeam = [...prev];
-        newTeam[index] = null;
-        return newTeam;
-      });
+      const player = team1[index];
+      if (player && index !== 0) {
+        setTeam1((prev) => {
+          const newTeam = [...prev];
+          newTeam[index] = null;
+          return newTeam;
+        });
+        setAvailablePlayers((prev) => [...prev, player]);
+      }
     } else {
-      setTeam2((prev) => {
-        const newTeam = [...prev];
-        newTeam[index] = null;
-        return newTeam;
-      });
+      const player = team2[index];
+      if (player && index !== 0) {
+        setTeam2((prev) => {
+          const newTeam = [...prev];
+          newTeam[index] = null;
+          return newTeam;
+        });
+        setAvailablePlayers((prev) => [...prev, player]);
+      }
     }
   };
 
   return (
     <div className="min-h-screen bg-pink-50 p-4 sm:p-8">
       <div className="max-w-7xl mx-auto">
-        {/* 헤더 */}
-        <div className="flex justify-between items-center mb-6">
+        <div className="mb-6">
           <h1 className="text-3xl font-bold text-pink-900">시참대내</h1>
-          <div className="text-sm text-pink-700">제작자 - Hanayuki</div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* 왼쪽: 내전 룰 + 참가자 명단 */}
           <div className="space-y-6">
-            {/* 내전 룰 */}
             <div className="bg-white rounded-lg border-2 border-pink-200 p-4">
               <h2 className="text-lg font-bold text-pink-900 mb-3">내전 룰</h2>
               <textarea
@@ -124,83 +226,231 @@ export default function Home() {
                 onChange={(e) => setRules(e.target.value)}
                 maxLength={300}
               />
-              <div className="text-right text-sm text-pink-600 mt-1">
-                {rules.length} / 300자
-              </div>
+              <div className="text-right text-sm text-pink-600 mt-1">{rules.length} / 300자</div>
             </div>
 
-            {/* 참가자 명단 */}
             <div className="bg-white rounded-lg border-2 border-pink-200 p-4">
               <div className="flex justify-between items-center mb-3">
                 <h2 className="text-lg font-bold text-pink-900">참가자 명단</h2>
                 <div className="text-sm text-pink-700">
-                  선택 인원 {waitingList.length} / 12명
+                  {players.length} / 12명
+                  {players.filter((p) => p.position === '스나').length > 0 && (
+                    <span className="ml-2">(스나: {players.filter((p) => p.position === '스나').length}/4)</span>
+                  )}
                 </div>
               </div>
 
-              {/* 선수 입력 */}
               <div className="mb-4">
-                <div className="flex gap-2 mb-2">
-                  <input
-                    type="text"
-                    className="flex-1 p-2 border-2 border-pink-100 rounded-lg focus:outline-none focus:border-pink-300"
-                    placeholder="띄어쓰기로 구분해서 이름 입력 (예: 한승 이삼)"
-                    value={playerInput}
-                    onChange={(e) => setPlayerInput(e.target.value)}
-                  />
+                <input
+                  type="text"
+                  className="w-full p-2 border-2 border-pink-100 rounded-lg focus:outline-none focus:border-pink-300"
+                  placeholder="띄어쓰기로 구분해서 이름 입력"
+                  value={playerInput}
+                  onChange={(e) => setPlayerInput(e.target.value)}
+                />
+                {players.length >= 12 && (
+                  <div className="text-xs text-pink-600 mt-1">12명이 모두 입력되었습니다 (수정은 가능합니다)</div>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex justify-end gap-2">
                   <button
-                    onClick={handleParseInput}
-                    className="px-4 py-2 bg-pink-500 text-white rounded-lg hover:bg-pink-600 font-medium"
+                    onClick={() => {
+                      setSwapMode(!swapMode);
+                      setFirstSwapId(null);
+                    }}
+                    disabled={isAssigning}
+                    className={`px-3 py-1 rounded text-xs font-medium ${
+                      swapMode
+                        ? 'bg-orange-500 text-white'
+                        : 'bg-pink-400 text-white hover:bg-pink-500'
+                    } disabled:bg-gray-300`}
                   >
-                    추가
+                    {swapMode ? '교환 모드 (취소)' : '순서 교환'}
+                  </button>
+                  <button
+                    onClick={sortByTier}
+                    disabled={isAssigning}
+                    className="px-3 py-1 bg-pink-400 text-white rounded text-xs hover:bg-pink-500 disabled:bg-gray-300"
+                  >
+                    티어순 정렬
                   </button>
                 </div>
-              </div>
 
-              {/* 선수 목록 */}
-              <div className="space-y-2 max-h-96 overflow-y-auto">
-                {players.map((player) => {
-                  const isSelected = waitingList.some((p) => p.id === player.id);
-                  return (
-                    <div
-                      key={player.id}
-                      className="flex items-center gap-3 p-2 bg-pink-50 rounded-lg"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => togglePlayerSelection(player.id)}
-                        className="w-5 h-5 accent-pink-500"
-                      />
-                      <div className="flex-1 font-medium text-pink-900">
-                        {player.name}
-                      </div>
-                      <select
-                        value={player.tier}
-                        onChange={(e) =>
-                          handleTierChange(player.id, e.target.value)
-                        }
-                        className="px-3 py-1 border-2 border-pink-200 rounded-lg text-sm focus:outline-none focus:border-pink-400"
-                      >
-                        {TIER_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
+                {swapMode && (
+                  <div className="text-xs text-orange-600 text-center p-2 bg-orange-50 rounded">
+                    교환할 두 선수를 차례대로 클릭하세요
+                    {firstSwapId && ' (첫 번째 선택 완료)'}
+                  </div>
+                )}
+
+                {sniperPlayers.length > 0 && (
+                  <div>
+                    <div className="text-xs font-bold text-pink-700 mb-2 pb-1 border-b border-pink-300">
+                      스나 ({sniperPlayers.length}명)
                     </div>
-                  );
-                })}
+                    <div className="grid grid-cols-2 gap-2">
+                      {sniperPlayers.map((player) => {
+                        const isTeam1Leader = team1Leader?.id === player.id;
+                        const isTeam2Leader = team2Leader?.id === player.id;
+                        const isFirstSwap = firstSwapId === player.id;
+
+                        return (
+                          <div
+                            key={player.id}
+                            onClick={() => swapMode && handleSwapClick(player.id)}
+                            className={`flex items-center gap-2 p-2 rounded-lg ${
+                              isFirstSwap
+                                ? 'bg-orange-200 border-2 border-orange-400'
+                                : isTeam1Leader
+                                ? 'bg-blue-100 border-2 border-blue-400'
+                                : isTeam2Leader
+                                ? 'bg-red-100 border-2 border-red-400'
+                                : 'bg-pink-50'
+                            } ${swapMode ? 'cursor-pointer hover:bg-pink-100' : ''}`}
+                          >
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleLeaderSelect(player);
+                              }}
+                              disabled={isAssigning}
+                              className={`px-2 py-1 rounded text-xs font-medium whitespace-nowrap ${
+                                isTeam1Leader
+                                  ? 'bg-blue-500 text-white'
+                                  : isTeam2Leader
+                                  ? 'bg-red-500 text-white'
+                                  : isAssigning
+                                  ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                                  : 'bg-pink-200 text-pink-700 hover:bg-pink-300'
+                              }`}
+                            >
+                              {isTeam1Leader ? '1팀장' : isTeam2Leader ? '2팀장' : '팀장'}
+                            </button>
+                            <select
+                              value={player.position}
+                              onChange={(e) => {
+                                e.stopPropagation();
+                                handlePositionChange(player.id, e.target.value);
+                              }}
+                              disabled={isAssigning}
+                              className="px-1 py-1 border-2 border-pink-200 rounded text-xs focus:outline-none focus:border-pink-400 disabled:bg-gray-100"
+                            >
+                              {POSITION_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                              ))}
+                            </select>
+                            <div className="flex-1 font-medium text-pink-900 text-sm truncate">{player.name}</div>
+                            <select
+                              value={player.tier}
+                              onChange={(e) => {
+                                e.stopPropagation();
+                                handleTierChange(player.id, e.target.value);
+                              }}
+                              disabled={isAssigning}
+                              className="px-1 py-1 border-2 border-pink-200 rounded text-xs focus:outline-none focus:border-pink-400 disabled:bg-gray-100"
+                            >
+                              {TIER_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                              ))}
+                            </select>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {riflePlayers.length > 0 && (
+                  <div>
+                    <div className="text-xs font-bold text-pink-700 mb-2 pb-1 border-b border-pink-300">
+                      라플 ({riflePlayers.length}명)
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      {riflePlayers.map((player) => {
+                        const isTeam1Leader = team1Leader?.id === player.id;
+                        const isTeam2Leader = team2Leader?.id === player.id;
+                        const isFirstSwap = firstSwapId === player.id;
+
+                        return (
+                          <div
+                            key={player.id}
+                            onClick={() => swapMode && handleSwapClick(player.id)}
+                            className={`flex items-center gap-2 p-2 rounded-lg ${
+                              isFirstSwap
+                                ? 'bg-orange-200 border-2 border-orange-400'
+                                : isTeam1Leader
+                                ? 'bg-blue-100 border-2 border-blue-400'
+                                : isTeam2Leader
+                                ? 'bg-red-100 border-2 border-red-400'
+                                : 'bg-pink-50'
+                            } ${swapMode ? 'cursor-pointer hover:bg-pink-100' : ''}`}
+                          >
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleLeaderSelect(player);
+                              }}
+                              disabled={isAssigning}
+                              className={`px-2 py-1 rounded text-xs font-medium whitespace-nowrap ${
+                                isTeam1Leader
+                                  ? 'bg-blue-500 text-white'
+                                  : isTeam2Leader
+                                  ? 'bg-red-500 text-white'
+                                  : isAssigning
+                                  ? 'bg-gray-200 text-gray-400 cursor-not-allowed'
+                                  : 'bg-pink-200 text-pink-700 hover:bg-pink-300'
+                              }`}
+                            >
+                              {isTeam1Leader ? '1팀장' : isTeam2Leader ? '2팀장' : '팀장'}
+                            </button>
+                            <select
+                              value={player.position}
+                              onChange={(e) => {
+                                e.stopPropagation();
+                                handlePositionChange(player.id, e.target.value);
+                              }}
+                              disabled={isAssigning}
+                              className="px-1 py-1 border-2 border-pink-200 rounded text-xs focus:outline-none focus:border-pink-400 disabled:bg-gray-100"
+                            >
+                              {POSITION_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                              ))}
+                            </select>
+                            <div className="flex-1 font-medium text-pink-900 text-sm truncate">{player.name}</div>
+                            <select
+                              value={player.tier}
+                              onChange={(e) => {
+                                e.stopPropagation();
+                                handleTierChange(player.id, e.target.value);
+                              }}
+                              disabled={isAssigning}
+                              className="px-1 py-1 border-2 border-pink-200 rounded text-xs focus:outline-none focus:border-pink-400 disabled:bg-gray-100"
+                            >
+                              {TIER_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                              ))}
+                            </select>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {/* 배정 버튼 */}
               <div className="mt-4 flex gap-2">
                 <button
-                  onClick={handleSimpleAssign}
-                  className="flex-1 py-2 bg-pink-500 text-white rounded-lg hover:bg-pink-600 font-medium"
-                  disabled={waitingList.length === 0}
+                  onClick={handleTeamAssign}
+                  className={`flex-1 py-2 rounded-lg font-medium ${
+                    players.length === 12 && team1Leader && team2Leader && !isAssigning
+                      ? 'bg-pink-500 text-white hover:bg-pink-600'
+                      : 'bg-pink-200 text-pink-400 cursor-not-allowed'
+                  }`}
+                  disabled={players.length !== 12 || !team1Leader || !team2Leader || isAssigning}
                 >
-                  단순 배정
+                  팀 배정
                 </button>
                 <button
                   onClick={handleResetTeams}
@@ -210,35 +460,129 @@ export default function Home() {
                 </button>
               </div>
             </div>
+
+            {isAssigning && availablePlayers.length > 0 && (
+              <div className="bg-white rounded-lg border-2 border-pink-200 p-4">
+                <h2 className="text-lg font-bold text-pink-900 mb-3">
+                  선수 선택 ({availablePlayers.length}명 남음)
+                </h2>
+                <div className="space-y-3">
+                  {availableSnipers.length > 0 && (
+                    <div>
+                      <div className="text-xs font-bold text-pink-700 mb-2">스나 ({availableSnipers.length}명)</div>
+                      <div className="grid grid-cols-2 gap-2">
+                        {availableSnipers.map((player) => (
+                          <div key={player.id} className="bg-pink-50 rounded-lg p-2">
+                            <div className="text-sm font-medium text-pink-900 mb-2">
+                              {player.position} {player.name} {player.tier && `(${player.tier})`}
+                            </div>
+                            <div className="flex gap-2">
+                              <button
+                                onClick={() => addPlayerToTeam(player, 1)}
+                                className="flex-1 py-1 bg-blue-500 text-white rounded text-xs hover:bg-blue-600"
+                                disabled={team1.filter((p) => p !== null).length >= 6}
+                              >
+                                1팀
+                              </button>
+                              <button
+                                onClick={() => addPlayerToTeam(player, 2)}
+                                className="flex-1 py-1 bg-red-500 text-white rounded text-xs hover:bg-red-600"
+                                disabled={team2.filter((p) => p !== null).length >= 6}
+                              >
+                                2팀
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {availableRifles.length > 0 && (
+                    <div>
+                      <div className="text-xs font-bold text-pink-700 mb-2">라플 ({availableRifles.length}명)</div>
+                      <div className="grid grid-cols-2 gap-2">
+                        {availableRifles.map((player) => (
+                          <div key={player.id} className="bg-pink-50 rounded-lg p-2">
+                            <div className="text-sm font-medium text-pink-900 mb-2">
+                              {player.position} {player.name} {player.tier && `(${player.tier})`}
+                            </div>
+                            <div className="flex gap-2">
+                              <button
+                                onClick={() => addPlayerToTeam(player, 1)}
+                                className="flex-1 py-1 bg-blue-500 text-white rounded text-xs hover:bg-blue-600"
+                                disabled={team1.filter((p) => p !== null).length >= 6}
+                              >
+                                1팀
+                              </button>
+                              <button
+                                onClick={() => addPlayerToTeam(player, 2)}
+                                className="flex-1 py-1 bg-red-500 text-white rounded text-xs hover:bg-red-600"
+                                disabled={team2.filter((p) => p !== null).length >= 6}
+                              >
+                                2팀
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="bg-white rounded-lg border-2 border-pink-200 p-4">
+              <h2 className="text-lg font-bold text-pink-900 mb-3">대기 명단</h2>
+              <input
+                type="text"
+                className="w-full p-2 border-2 border-pink-100 rounded-lg focus:outline-none focus:border-pink-300 mb-3"
+                placeholder="대기 인원 입력 (띄어쓰기로 구분)"
+                value={waitingInput}
+                onChange={(e) => setWaitingInput(e.target.value)}
+              />
+              {waitingPlayers.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {waitingPlayers.map((player) => (
+                    <div key={player.id} className="px-3 py-1 bg-pink-100 text-pink-900 rounded-full text-sm">
+                      {player.name}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
-          {/* 오른쪽: 팀 배정 */}
           <div className="space-y-6">
             <div className="bg-white rounded-lg border-2 border-pink-200 p-4">
               <div className="flex items-center gap-4 mb-4">
                 <h2 className="text-lg font-bold text-pink-900">팀 배정</h2>
-                <div className="flex items-center gap-4">
-                  <label className="flex items-center gap-2">
-                    <input type="radio" name="mode" value="simple" defaultChecked className="accent-pink-500" />
-                    <span className="text-sm text-pink-900">단순 배정</span>
-                  </label>
-                  <label className="flex items-center gap-2">
-                    <input type="radio" name="mode" value="manual" className="accent-pink-500" />
-                    <span className="text-sm text-pink-900">작업 안함</span>
-                  </label>
-                </div>
+                <select
+                  value={serverSelect}
+                  onChange={(e) => setServerSelect(e.target.value)}
+                  className="px-3 py-1 border-2 border-pink-200 rounded-lg text-sm focus:outline-none focus:border-pink-400"
+                >
+                  <option value="클랜">클랜</option>
+                  <option value="1섭">1섭</option>
+                  <option value="2섭">2섭</option>
+                  <option value="3섭">3섭</option>
+                </select>
               </div>
 
-              {/* 팀 그리드 */}
               <div className="grid grid-cols-2 gap-4">
-                {/* 1팀 (드군) */}
                 <div>
-                  <h3 className="text-center font-bold text-pink-900 mb-2 pb-2 border-b-2 border-pink-200">
-                    1팀 (드군)
-                    <div className="text-xs text-pink-600 font-normal mt-1">
+                  <div className="mb-2">
+                    <input
+                      type="text"
+                      value={team1Name}
+                      onChange={(e) => setTeam1Name(e.target.value)}
+                      className="w-full text-center font-bold text-pink-900 pb-2 border-b-2 border-pink-200 focus:outline-none focus:border-pink-400"
+                      placeholder="팀 이름"
+                    />
+                    <div className="text-xs text-pink-600 font-normal mt-1 text-center">
                       {team1.filter((p) => p !== null).length} / 6명
                     </div>
-                  </h3>
+                  </div>
                   <div className="space-y-2">
                     {team1.map((player, idx) => (
                       <div
@@ -249,17 +593,14 @@ export default function Home() {
                           <>
                             <div>
                               <div className="font-medium text-pink-900">
-                                {player.name}
+                                {player.position} {player.name}
                               </div>
-                              {player.tier && (
-                                <div className="text-xs text-pink-600">
-                                  {player.tier}
-                                </div>
-                              )}
+                              {player.tier && <div className="text-xs text-pink-600">{player.tier}</div>}
                             </div>
                             <button
                               onClick={() => removeFromTeam(1, idx)}
                               className="text-pink-400 hover:text-pink-600"
+                              disabled={idx === 0}
                             >
                               ✕
                             </button>
@@ -272,14 +613,19 @@ export default function Home() {
                   </div>
                 </div>
 
-                {/* 2팀 (므방) */}
                 <div>
-                  <h3 className="text-center font-bold text-pink-900 mb-2 pb-2 border-b-2 border-pink-200">
-                    2팀 (므방)
-                    <div className="text-xs text-pink-600 font-normal mt-1">
+                  <div className="mb-2">
+                    <input
+                      type="text"
+                      value={team2Name}
+                      onChange={(e) => setTeam2Name(e.target.value)}
+                      className="w-full text-center font-bold text-pink-900 pb-2 border-b-2 border-pink-200 focus:outline-none focus:border-pink-400"
+                      placeholder="팀 이름"
+                    />
+                    <div className="text-xs text-pink-600 font-normal mt-1 text-center">
                       {team2.filter((p) => p !== null).length} / 6명
                     </div>
-                  </h3>
+                  </div>
                   <div className="space-y-2">
                     {team2.map((player, idx) => (
                       <div
@@ -290,17 +636,14 @@ export default function Home() {
                           <>
                             <div>
                               <div className="font-medium text-pink-900">
-                                {player.name}
+                                {player.position} {player.name}
                               </div>
-                              {player.tier && (
-                                <div className="text-xs text-pink-600">
-                                  {player.tier}
-                                </div>
-                              )}
+                              {player.tier && <div className="text-xs text-pink-600">{player.tier}</div>}
                             </div>
                             <button
                               onClick={() => removeFromTeam(2, idx)}
                               className="text-pink-400 hover:text-pink-600"
+                              disabled={idx === 0}
                             >
                               ✕
                             </button>
@@ -315,18 +658,7 @@ export default function Home() {
               </div>
 
               <div className="mt-4 text-xs text-pink-600 text-center">
-                * 선수 4명 이상 6명 이하만 라운드 배정이 가능합니다. 선수 2명, 라운드 6명입니다.
-              </div>
-            </div>
-
-            {/* 대기 명단 */}
-            <div className="bg-white rounded-lg border-2 border-pink-200 p-4">
-              <div className="flex justify-between items-center mb-3">
-                <h2 className="text-lg font-bold text-pink-900">대기 명단</h2>
-                <div className="text-sm text-pink-700">0명</div>
-              </div>
-              <div className="text-pink-400 text-sm text-center py-4">
-                대기 중인 선수가 없습니다
+                * 팀장 2명을 선택하고 팀 배정 버튼을 눌러주세요. 스나는 최대 4명까지 가능합니다.
               </div>
             </div>
           </div>

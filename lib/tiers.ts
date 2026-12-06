@@ -29,8 +29,14 @@ export const TIER_OPTIONS = [
   { value: '5하', label: '5티어 하' },
 ];
 
+export const POSITION_OPTIONS = [
+  { value: '라플', label: '라플' },
+  { value: '스나', label: '스나' },
+];
+
 export interface Player {
   id: string;
   name: string;
   tier: string;
+  position: string;
 }
