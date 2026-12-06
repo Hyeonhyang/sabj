@@ -21,6 +21,7 @@ export default function Home() {
   const [waitingPlayers, setWaitingPlayers] = useState<Player[]>([]);
   const [swapMode, setSwapMode] = useState(false);
   const [firstSwapId, setFirstSwapId] = useState<string | null>(null);
+  const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
 
   useEffect(() => {
     const savedRules = localStorage.getItem('sabjRules');
@@ -163,6 +164,7 @@ export default function Home() {
         newTeam[emptyIndex] = player;
         setTeam1(newTeam);
         setAvailablePlayers((prev) => prev.filter((p) => p.id !== player.id));
+        setSelectedPlayerId(null); // 선택 해제
       }
     } else {
       const emptyIndex = team2.findIndex((p) => p === null);
@@ -171,6 +173,7 @@ export default function Home() {
         newTeam[emptyIndex] = player;
         setTeam2(newTeam);
         setAvailablePlayers((prev) => prev.filter((p) => p.id !== player.id));
+        setSelectedPlayerId(null); // 선택 해제
       }
     }
   };
