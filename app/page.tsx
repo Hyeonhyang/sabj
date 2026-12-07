@@ -8,8 +8,8 @@ export default function Home() {
   const [playerInput, setPlayerInput] = useState('');
   const [players, setPlayers] = useState<Player[]>([]);
   const [manualOrder, setManualOrder] = useState<string[]>([]);
-  const [team1, setTeam1] = useState<Player[]>(Array(6).fill(null));
-  const [team2, setTeam2] = useState<Player[]>(Array(6).fill(null));
+  const [team1, setTeam1] = useState<(Player | null)[]>(Array(6).fill(null));
+  const [team2, setTeam2] = useState<(Player | null)[]>(Array(6).fill(null));
   const [team1Leader, setTeam1Leader] = useState<Player | null>(null);
   const [team2Leader, setTeam2Leader] = useState<Player | null>(null);
   const [team1Name, setTeam1Name] = useState('드곤');
